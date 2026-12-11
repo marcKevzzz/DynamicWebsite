@@ -1,154 +1,578 @@
-using Microsoft.EntityFrameworkCore.Infrastructure;
+using System;
 using Microsoft.EntityFrameworkCore.Migrations;
 
-namespace Dcd.Web.Data.Migrations;
+#nullable disable
 
-[DbContext(typeof(AppDbContext))]
-[Migration("20261118090000_RelationalPortfolio")]
-public sealed class RelationalPortfolio : Migration
+namespace Dcd.Web.Data.Migrations
 {
-    private sealed record OrderedList(string Property, string Table, string Column);
-    private sealed record Category(string Table, string[] Required, string[] Optional, OrderedList[] Lists)
+    /// <inheritdoc />
+    public partial class RelationalPortfolio : Migration
     {
-        public string Section => Table.ToLowerInvariant();
-        public IEnumerable<string> Fields => Required.Concat(Optional);
-        public string Projection => string.Join(", ", Fields.Select(column => $"r.[{column}]")
-            .Concat(Table switch {
-                "Works" => ["r.[Key] AS Id"], "Team" => ["r.[Key] AS Id", "r.IsOwner"],
-                "Services" => ["r.[Key] AS Number"], _ => Array.Empty<string>() })
-            .Concat(Lists.Select(list =>
-                $"JSON_QUERY(COALESCE((SELECT '[' + STRING_AGG(CAST('\"' + STRING_ESCAPE(v.[{list.Column}], 'json') + '\"' AS nvarchar(max)), ',') WITHIN GROUP (ORDER BY v.Position) + ']' FROM dbo.[{list.Table}] v WHERE v.ParentKey=r.[Key]), '[]')) AS [{list.Property}]")));
-        public string Document => $"(SELECT {Projection} FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)";
-        public string JsonFields => string.Join(", ", Fields.Select(column => $"[{column}] nvarchar(max) '$.{column}'"));
-        public string FieldNames => string.Join(", ", Fields.Select(column => $"[{column}]"));
-    }
-
-    private static readonly Category[] Categories = [
-        new("Home", ["Headline","SupportingText","ButtonLabel","Destination"], [], [new("Images","HomeImages","ImagePath")]),
-        new("About", ["Name","Headline","Description"], ["Logo"], []),
-        new("Contacts", ["Email","GitHub","Facebook","Instagram"], [], []),
-        new("Works", ["Name","Category","Url","TitleSize"], ["Image","AlternateImage","Github","LightImage","LightAlternateImage"],
-            [new("Details","WorkParagraphs","Paragraph"),new("Stack","WorkTechnologies","Technology")]),
-        new("Services", ["Title","Body","Cursor"], [], [new("Tags","ServiceTags","Tag")]),
-        new("Team", ["Slot","Name","Role","Bio","Status","SvgShape"], ["Github","FullName","Email","Portrait","Thumbnail"],
-            [new("Stack","TeamTechnologies","Technology")])
-    ];
-
-    protected override void Up(MigrationBuilder migration)
-    {
-        foreach (var c in Categories)
+        /// <inheritdoc />
+        protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migration.Sql($"ALTER TABLE dbo.[{c.Table}] ADD CONSTRAINT UQ_{c.Table}_Key UNIQUE ([Key]);");
-            migration.Sql($"ALTER TABLE dbo.[{c.Table}] ADD {string.Join(", ", c.Fields.Select(f => $"[{f}] nvarchar(max) NULL"))};");
-            migration.Sql($"UPDATE r SET {string.Join(", ", c.Fields.Select(f => $"[{f}] = j.[{f}]"))} FROM dbo.[{c.Table}] r CROSS APPLY OPENJSON(r.Payload) WITH ({c.JsonFields}) j;");
-            foreach (var f in c.Required)
-                migration.Sql($"ALTER TABLE dbo.[{c.Table}] ALTER COLUMN [{f}] nvarchar(max) NOT NULL;");
-            foreach (var list in c.Lists)
-                migration.Sql($"""
-                    CREATE TABLE dbo.[{list.Table}] (
-                        ParentKey nvarchar(80) NOT NULL REFERENCES dbo.[{c.Table}] ([Key]) ON DELETE CASCADE,
-                        Position int NOT NULL CHECK (Position >= 0),
-                        [{list.Column}] nvarchar(max) NOT NULL,
-                        PRIMARY KEY (ParentKey, Position)
-                    );
-                    INSERT dbo.[{list.Table}] (ParentKey, Position, [{list.Column}])
-                    SELECT r.[Key], CONVERT(int,j.[key]), j.value FROM dbo.[{c.Table}] r
-                    CROSS APPLY OPENJSON(r.Payload, '$.{list.Property}') j;
-                    """);
-            migration.Sql($"ALTER TABLE dbo.[{c.Table}] DROP COLUMN Payload;");
+            migrationBuilder.CreateTable(
+                name: "About",
+                columns: table => new
+                {
+                    Section = table.Column<string>(type: "nvarchar(20)", maxLength: 20, nullable: false),
+                    Key = table.Column<string>(type: "nvarchar(80)", maxLength: 80, nullable: false),
+                    Description = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    Headline = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    IsOwner = table.Column<bool>(type: "bit", nullable: false),
+                    Logo = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    Name = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    Position = table.Column<int>(type: "int", nullable: false),
+                    Revision = table.Column<Guid>(type: "uniqueidentifier", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_About", x => new { x.Section, x.Key });
+                    table.UniqueConstraint("AK_About_Key", x => x.Key);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "Activities",
+                columns: table => new
+                {
+                    Id = table.Column<long>(type: "bigint", nullable: false)
+                        .Annotation("SqlServer:Identity", "1, 1"),
+                    Action = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: false),
+                    Subject = table.Column<string>(type: "nvarchar(256)", maxLength: 256, nullable: false),
+                    Icon = table.Column<string>(type: "nvarchar(32)", maxLength: 32, nullable: false),
+                    Actor = table.Column<string>(type: "nvarchar(256)", maxLength: 256, nullable: false),
+                    OccurredAt = table.Column<DateTime>(type: "datetime2", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_Activities", x => x.Id);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "AspNetRoles",
+                columns: table => new
+                {
+                    Id = table.Column<string>(type: "nvarchar(450)", nullable: false),
+                    Name = table.Column<string>(type: "nvarchar(256)", maxLength: 256, nullable: true),
+                    NormalizedName = table.Column<string>(type: "nvarchar(256)", maxLength: 256, nullable: true),
+                    ConcurrencyStamp = table.Column<string>(type: "nvarchar(max)", nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_AspNetRoles", x => x.Id);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "Contacts",
+                columns: table => new
+                {
+                    Section = table.Column<string>(type: "nvarchar(20)", maxLength: 20, nullable: false),
+                    Key = table.Column<string>(type: "nvarchar(80)", maxLength: 80, nullable: false),
+                    Email = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    Facebook = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    GitHub = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    Instagram = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    IsOwner = table.Column<bool>(type: "bit", nullable: false),
+                    Position = table.Column<int>(type: "int", nullable: false),
+                    Revision = table.Column<Guid>(type: "uniqueidentifier", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_Contacts", x => new { x.Section, x.Key });
+                    table.UniqueConstraint("AK_Contacts_Key", x => x.Key);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "ContentImages",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    ContentType = table.Column<string>(type: "nvarchar(32)", maxLength: 32, nullable: false),
+                    Bytes = table.Column<byte[]>(type: "varbinary(max)", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_ContentImages", x => x.Id);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "Home",
+                columns: table => new
+                {
+                    Section = table.Column<string>(type: "nvarchar(20)", maxLength: 20, nullable: false),
+                    Key = table.Column<string>(type: "nvarchar(80)", maxLength: 80, nullable: false),
+                    ButtonLabel = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    Destination = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    Headline = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    IsOwner = table.Column<bool>(type: "bit", nullable: false),
+                    Position = table.Column<int>(type: "int", nullable: false),
+                    Revision = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    SupportingText = table.Column<string>(type: "nvarchar(max)", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_Home", x => new { x.Section, x.Key });
+                    table.UniqueConstraint("AK_Home_Key", x => x.Key);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "Services",
+                columns: table => new
+                {
+                    Section = table.Column<string>(type: "nvarchar(20)", maxLength: 20, nullable: false),
+                    Key = table.Column<string>(type: "nvarchar(80)", maxLength: 80, nullable: false),
+                    Body = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    Cursor = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    IsOwner = table.Column<bool>(type: "bit", nullable: false),
+                    Position = table.Column<int>(type: "int", nullable: false),
+                    Revision = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    Title = table.Column<string>(type: "nvarchar(max)", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_Services", x => new { x.Section, x.Key });
+                    table.UniqueConstraint("AK_Services_Key", x => x.Key);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "Team",
+                columns: table => new
+                {
+                    Section = table.Column<string>(type: "nvarchar(20)", maxLength: 20, nullable: false),
+                    Key = table.Column<string>(type: "nvarchar(80)", maxLength: 80, nullable: false),
+                    Bio = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    Email = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    FullName = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    Github = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    IsOwner = table.Column<bool>(type: "bit", nullable: false),
+                    Name = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    Portrait = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    Position = table.Column<int>(type: "int", nullable: false),
+                    Revision = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    Role = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    Slot = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    Status = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    SvgShape = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    Thumbnail = table.Column<string>(type: "nvarchar(max)", nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_Team", x => new { x.Section, x.Key });
+                    table.UniqueConstraint("AK_Team_Key", x => x.Key);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "Users",
+                columns: table => new
+                {
+                    Id = table.Column<string>(type: "nvarchar(450)", nullable: false),
+                    FirstName = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: false),
+                    LastName = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: false),
+                    Active = table.Column<bool>(type: "bit", nullable: false),
+                    JoinedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                    LastSignInAt = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    UserName = table.Column<string>(type: "nvarchar(256)", maxLength: 256, nullable: true),
+                    NormalizedUserName = table.Column<string>(type: "nvarchar(256)", maxLength: 256, nullable: true),
+                    Email = table.Column<string>(type: "nvarchar(256)", maxLength: 256, nullable: true),
+                    NormalizedEmail = table.Column<string>(type: "nvarchar(256)", maxLength: 256, nullable: true),
+                    EmailConfirmed = table.Column<bool>(type: "bit", nullable: false),
+                    PasswordHash = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    SecurityStamp = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ConcurrencyStamp = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    PhoneNumber = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    PhoneNumberConfirmed = table.Column<bool>(type: "bit", nullable: false),
+                    TwoFactorEnabled = table.Column<bool>(type: "bit", nullable: false),
+                    LockoutEnd = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: true),
+                    LockoutEnabled = table.Column<bool>(type: "bit", nullable: false),
+                    AccessFailedCount = table.Column<int>(type: "int", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_Users", x => x.Id);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "Works",
+                columns: table => new
+                {
+                    Section = table.Column<string>(type: "nvarchar(20)", maxLength: 20, nullable: false),
+                    Key = table.Column<string>(type: "nvarchar(80)", maxLength: 80, nullable: false),
+                    AlternateImage = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    Category = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    Github = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    Image = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    IsOwner = table.Column<bool>(type: "bit", nullable: false),
+                    LightAlternateImage = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    LightImage = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    Name = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    Position = table.Column<int>(type: "int", nullable: false),
+                    Revision = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    TitleSize = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    Url = table.Column<string>(type: "nvarchar(max)", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_Works", x => new { x.Section, x.Key });
+                    table.UniqueConstraint("AK_Works_Key", x => x.Key);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "AspNetRoleClaims",
+                columns: table => new
+                {
+                    Id = table.Column<int>(type: "int", nullable: false)
+                        .Annotation("SqlServer:Identity", "1, 1"),
+                    RoleId = table.Column<string>(type: "nvarchar(450)", nullable: false),
+                    ClaimType = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ClaimValue = table.Column<string>(type: "nvarchar(max)", nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_AspNetRoleClaims", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_AspNetRoleClaims_AspNetRoles_RoleId",
+                        column: x => x.RoleId,
+                        principalTable: "AspNetRoles",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "HomeImages",
+                columns: table => new
+                {
+                    ParentKey = table.Column<string>(type: "nvarchar(80)", maxLength: 80, nullable: false),
+                    Position = table.Column<int>(type: "int", nullable: false),
+                    ImagePath = table.Column<string>(type: "nvarchar(max)", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_HomeImages", x => new { x.ParentKey, x.Position });
+                    table.ForeignKey(
+                        name: "FK_HomeImages_Home_ParentKey",
+                        column: x => x.ParentKey,
+                        principalTable: "Home",
+                        principalColumn: "Key",
+                        onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "ServiceTags",
+                columns: table => new
+                {
+                    ParentKey = table.Column<string>(type: "nvarchar(80)", maxLength: 80, nullable: false),
+                    Position = table.Column<int>(type: "int", nullable: false),
+                    Tag = table.Column<string>(type: "nvarchar(max)", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_ServiceTags", x => new { x.ParentKey, x.Position });
+                    table.ForeignKey(
+                        name: "FK_ServiceTags_Services_ParentKey",
+                        column: x => x.ParentKey,
+                        principalTable: "Services",
+                        principalColumn: "Key",
+                        onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "TeamTechnologies",
+                columns: table => new
+                {
+                    ParentKey = table.Column<string>(type: "nvarchar(80)", maxLength: 80, nullable: false),
+                    Position = table.Column<int>(type: "int", nullable: false),
+                    Technology = table.Column<string>(type: "nvarchar(max)", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_TeamTechnologies", x => new { x.ParentKey, x.Position });
+                    table.ForeignKey(
+                        name: "FK_TeamTechnologies_Team_ParentKey",
+                        column: x => x.ParentKey,
+                        principalTable: "Team",
+                        principalColumn: "Key",
+                        onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "AspNetUserClaims",
+                columns: table => new
+                {
+                    Id = table.Column<int>(type: "int", nullable: false)
+                        .Annotation("SqlServer:Identity", "1, 1"),
+                    UserId = table.Column<string>(type: "nvarchar(450)", nullable: false),
+                    ClaimType = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ClaimValue = table.Column<string>(type: "nvarchar(max)", nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_AspNetUserClaims", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_AspNetUserClaims_Users_UserId",
+                        column: x => x.UserId,
+                        principalTable: "Users",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "AspNetUserLogins",
+                columns: table => new
+                {
+                    LoginProvider = table.Column<string>(type: "nvarchar(450)", nullable: false),
+                    ProviderKey = table.Column<string>(type: "nvarchar(450)", nullable: false),
+                    ProviderDisplayName = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    UserId = table.Column<string>(type: "nvarchar(450)", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_AspNetUserLogins", x => new { x.LoginProvider, x.ProviderKey });
+                    table.ForeignKey(
+                        name: "FK_AspNetUserLogins_Users_UserId",
+                        column: x => x.UserId,
+                        principalTable: "Users",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "AspNetUserRoles",
+                columns: table => new
+                {
+                    UserId = table.Column<string>(type: "nvarchar(450)", nullable: false),
+                    RoleId = table.Column<string>(type: "nvarchar(450)", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_AspNetUserRoles", x => new { x.UserId, x.RoleId });
+                    table.ForeignKey(
+                        name: "FK_AspNetUserRoles_AspNetRoles_RoleId",
+                        column: x => x.RoleId,
+                        principalTable: "AspNetRoles",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                    table.ForeignKey(
+                        name: "FK_AspNetUserRoles_Users_UserId",
+                        column: x => x.UserId,
+                        principalTable: "Users",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "AspNetUserTokens",
+                columns: table => new
+                {
+                    UserId = table.Column<string>(type: "nvarchar(450)", nullable: false),
+                    LoginProvider = table.Column<string>(type: "nvarchar(450)", nullable: false),
+                    Name = table.Column<string>(type: "nvarchar(450)", nullable: false),
+                    Value = table.Column<string>(type: "nvarchar(max)", nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_AspNetUserTokens", x => new { x.UserId, x.LoginProvider, x.Name });
+                    table.ForeignKey(
+                        name: "FK_AspNetUserTokens_Users_UserId",
+                        column: x => x.UserId,
+                        principalTable: "Users",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "WorkParagraphs",
+                columns: table => new
+                {
+                    ParentKey = table.Column<string>(type: "nvarchar(80)", maxLength: 80, nullable: false),
+                    Position = table.Column<int>(type: "int", nullable: false),
+                    Paragraph = table.Column<string>(type: "nvarchar(max)", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_WorkParagraphs", x => new { x.ParentKey, x.Position });
+                    table.ForeignKey(
+                        name: "FK_WorkParagraphs_Works_ParentKey",
+                        column: x => x.ParentKey,
+                        principalTable: "Works",
+                        principalColumn: "Key",
+                        onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "WorkTechnologies",
+                columns: table => new
+                {
+                    ParentKey = table.Column<string>(type: "nvarchar(80)", maxLength: 80, nullable: false),
+                    Position = table.Column<int>(type: "int", nullable: false),
+                    Technology = table.Column<string>(type: "nvarchar(max)", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_WorkTechnologies", x => new { x.ParentKey, x.Position });
+                    table.ForeignKey(
+                        name: "FK_WorkTechnologies_Works_ParentKey",
+                        column: x => x.ParentKey,
+                        principalTable: "Works",
+                        principalColumn: "Key",
+                        onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_About_IsOwner",
+                table: "About",
+                column: "IsOwner",
+                unique: true,
+                filter: "[IsOwner] = 1");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Activities_OccurredAt",
+                table: "Activities",
+                column: "OccurredAt");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_AspNetRoleClaims_RoleId",
+                table: "AspNetRoleClaims",
+                column: "RoleId");
+
+            migrationBuilder.CreateIndex(
+                name: "RoleNameIndex",
+                table: "AspNetRoles",
+                column: "NormalizedName",
+                unique: true,
+                filter: "[NormalizedName] IS NOT NULL");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_AspNetUserClaims_UserId",
+                table: "AspNetUserClaims",
+                column: "UserId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_AspNetUserLogins_UserId",
+                table: "AspNetUserLogins",
+                column: "UserId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_AspNetUserRoles_RoleId",
+                table: "AspNetUserRoles",
+                column: "RoleId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Contacts_IsOwner",
+                table: "Contacts",
+                column: "IsOwner",
+                unique: true,
+                filter: "[IsOwner] = 1");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Home_IsOwner",
+                table: "Home",
+                column: "IsOwner",
+                unique: true,
+                filter: "[IsOwner] = 1");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Services_IsOwner",
+                table: "Services",
+                column: "IsOwner",
+                unique: true,
+                filter: "[IsOwner] = 1");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Team_IsOwner",
+                table: "Team",
+                column: "IsOwner",
+                unique: true,
+                filter: "[IsOwner] = 1");
+
+            migrationBuilder.CreateIndex(
+                name: "EmailIndex",
+                table: "Users",
+                column: "NormalizedEmail",
+                unique: true,
+                filter: "[NormalizedEmail] IS NOT NULL");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Users_JoinedAt",
+                table: "Users",
+                column: "JoinedAt");
+
+            migrationBuilder.CreateIndex(
+                name: "UserNameIndex",
+                table: "Users",
+                column: "NormalizedUserName",
+                unique: true,
+                filter: "[NormalizedUserName] IS NOT NULL");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Works_IsOwner",
+                table: "Works",
+                column: "IsOwner",
+                unique: true,
+                filter: "[IsOwner] = 1");
         }
 
-        var reads = Categories.Select(c => $"SELECT r.Section, r.[Key], r.Revision, {c.Document} AS Document, r.Position FROM dbo.[{c.Table}] r");
-        migration.Sql($"CREATE PROCEDURE dbo.ReadPortfolio AS BEGIN SET NOCOUNT ON; SELECT Section, [Key], Revision, Document FROM ({string.Join(" UNION ALL ", reads)}) records ORDER BY Position, [Key]; END");
-        var saves = Categories.Select(SaveBranch);
-        migration.Sql($"""
-            CREATE PROCEDURE dbo.SavePortfolioRecord
-                @section nvarchar(20), @key nvarchar(80), @position int, @document nvarchar(max),
-                @expected uniqueidentifier, @owner bit = 0
-            AS
-            BEGIN
-                SET NOCOUNT ON;
-                SET XACT_ABORT ON;
-                IF ISNULL(ISJSON(@document),0)<>1 OR LEFT(LTRIM(@document),1)<>NCHAR(123)
-                    THROW 51003, 'Expected a portfolio document', 1;
-                BEGIN TRANSACTION;
-                DECLARE @current uniqueidentifier;
-                {string.Join(" ELSE ", saves)}
-                ELSE THROW 51003, 'Unknown content category', 1;
-                COMMIT;
-            END
-            """);
-        var deletes = Categories.Where(c => c.Table is "Works" or "Services" or "Team").Select(c =>
-            $"IF @section = N'{c.Section}' DELETE FROM dbo.[{c.Table}] WHERE [Key]=@key AND Revision=@expected AND IsOwner=0");
-        migration.Sql($"""
-            CREATE PROCEDURE dbo.DeletePortfolioRecord @section nvarchar(20), @key nvarchar(80), @expected uniqueidentifier AS
-            BEGIN
-                SET NOCOUNT ON;
-                IF @section=N'team' AND EXISTS (SELECT 1 FROM dbo.Team WHERE [Key]=@key AND IsOwner=1)
-                    THROW 51002, 'Select another owner before deleting this member', 1;
-                {string.Join(" ELSE ", deletes)}
-                ELSE THROW 51003, 'Unknown content collection', 1;
-                IF @@ROWCOUNT=0 THROW 51001, 'Record changed', 1;
-            END
-            """);
-        migration.Sql("""
-            CREATE PROCEDURE dbo.SetPortfolioOwner @key nvarchar(80), @expected uniqueidentifier AS
-            BEGIN
-                SET NOCOUNT ON;
-                SET XACT_ABORT ON;
-                BEGIN TRANSACTION;
-                IF NOT EXISTS (SELECT 1 FROM dbo.Team WITH (UPDLOCK, TABLOCKX) WHERE [Key]=@key AND Revision=@expected)
-                    THROW 51001, 'Record changed', 1;
-                UPDATE dbo.Team SET IsOwner=0, Revision=NEWID() WHERE IsOwner=1 AND [Key]<>@key;
-                UPDATE dbo.Team SET IsOwner=1, Revision=NEWID() WHERE [Key]=@key AND IsOwner=0;
-                COMMIT;
-            END
-            """);
-    }
-
-    private static string SaveBranch(Category c)
-    {
-        var replaceLists = c.Lists.Select(list => $"""
-            DELETE FROM dbo.[{list.Table}] WHERE ParentKey=@key;
-            INSERT dbo.[{list.Table}] (ParentKey, Position, [{list.Column}])
-            SELECT @key, CONVERT(int,[key]), value FROM OPENJSON(@document, '$.{list.Property}');
-            """);
-        var values = c.Fields.Select(f => f == "Slot"
-            ? "COALESCE(NULLIF(j.Slot,''), CONCAT('DEV / ', FORMAT(@position+1,'00')))" : $"j.[{f}]");
-        return $"""
-            IF @section=N'{c.Section}'
-            BEGIN
-                SELECT @current=Revision FROM dbo.[{c.Table}] WITH (UPDLOCK,HOLDLOCK) WHERE [Key]=@key;
-                IF (@expected IS NULL AND @current IS NOT NULL) OR
-                    (@expected IS NOT NULL AND (@current IS NULL OR @current<>@expected))
-                    THROW 51001, 'Record changed', 1;
-                IF @current IS NULL
-                BEGIN
-                    IF @position<0 SELECT @position=COALESCE(MAX(Position),-1)+1 FROM dbo.[{c.Table}] WITH (UPDLOCK,HOLDLOCK);
-                    INSERT dbo.[{c.Table}] (Section,[Key],Position,Revision,IsOwner,{c.FieldNames})
-                    SELECT @section,@key,@position,NEWID(),@owner,{string.Join(", ", values)}
-                    FROM OPENJSON(@document) WITH ({c.JsonFields}) j;
-                END
-                ELSE
-                    UPDATE r SET Revision=NEWID(), {string.Join(", ", c.Fields.Select(f => $"[{f}]=j.[{f}]"))}
-                    FROM dbo.[{c.Table}] r CROSS JOIN OPENJSON(@document) WITH ({c.JsonFields}) j WHERE r.[Key]=@key;
-                {string.Join(Environment.NewLine, replaceLists)}
-            END
-            """;
-    }
-
-    protected override void Down(MigrationBuilder migration)
-    {
-        foreach (var proc in new[] {"ReadPortfolio","SavePortfolioRecord","DeletePortfolioRecord","SetPortfolioOwner"})
-            migration.Sql($"DROP PROCEDURE dbo.[{proc}];");
-        foreach (var c in Categories)
+        /// <inheritdoc />
+        protected override void Down(MigrationBuilder migrationBuilder)
         {
-            migration.Sql($"ALTER TABLE dbo.[{c.Table}] ADD Payload nvarchar(max) NULL;");
-            migration.Sql($"UPDATE r SET Payload={c.Document} FROM dbo.[{c.Table}] r;");
-            migration.Sql($"ALTER TABLE dbo.[{c.Table}] ALTER COLUMN Payload nvarchar(max) NOT NULL;");
-            foreach (var list in c.Lists) migration.Sql($"DROP TABLE dbo.[{list.Table}];");
-            migration.Sql($"ALTER TABLE dbo.[{c.Table}] DROP COLUMN {c.FieldNames};");
-            migration.Sql($"ALTER TABLE dbo.[{c.Table}] DROP CONSTRAINT UQ_{c.Table}_Key;");
+            migrationBuilder.DropTable(
+                name: "About");
+
+            migrationBuilder.DropTable(
+                name: "Activities");
+
+            migrationBuilder.DropTable(
+                name: "AspNetRoleClaims");
+
+            migrationBuilder.DropTable(
+                name: "AspNetUserClaims");
+
+            migrationBuilder.DropTable(
+                name: "AspNetUserLogins");
+
+            migrationBuilder.DropTable(
+                name: "AspNetUserRoles");
+
+            migrationBuilder.DropTable(
+                name: "AspNetUserTokens");
+
+            migrationBuilder.DropTable(
+                name: "Contacts");
+
+            migrationBuilder.DropTable(
+                name: "ContentImages");
+
+            migrationBuilder.DropTable(
+                name: "HomeImages");
+
+            migrationBuilder.DropTable(
+                name: "ServiceTags");
+
+            migrationBuilder.DropTable(
+                name: "TeamTechnologies");
+
+            migrationBuilder.DropTable(
+                name: "WorkParagraphs");
+
+            migrationBuilder.DropTable(
+                name: "WorkTechnologies");
+
+            migrationBuilder.DropTable(
+                name: "AspNetRoles");
+
+            migrationBuilder.DropTable(
+                name: "Home");
+
+            migrationBuilder.DropTable(
+                name: "Services");
+
+            migrationBuilder.DropTable(
+                name: "Users");
+
+            migrationBuilder.DropTable(
+                name: "Team");
+
+            migrationBuilder.DropTable(
+                name: "Works");
         }
     }
 }

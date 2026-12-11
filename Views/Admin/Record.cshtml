@@ -47,8 +47,8 @@ else if (record.User is { } user)
         <span class="admin-row-icon admin-initials" aria-hidden="true">@user.Initials</span>
         <div class="admin-detail-identity">
             <div class="admin-detail-name">
-                <h2>@user.Name</h2>
-                <span class="admin-status" data-active="@(user.Active ? "true" : "false")">@(user.Active ? "Active" : "Inactive")</span>
+                <h2>@user.Name @if (user.IsAdministrator) { <small class="admin-role-label">Admin</small> }</h2>
+                <span class="admin-status" data-active="@(user.Active ? "true" : "false")">@(user.Active ? "Enabled" : "Disabled")</span>
             </div>
             <a href="mailto:@user.Email">@user.Email</a>
         </div>

@@ -32,7 +32,7 @@ const menuToggle = header.querySelector('[data-mobile-nav]')
 const mobileHeader = matchMedia('(max-width: 700px)')
 
 function setMobileNav(open, restoreFocus = false) {
-  if (open) profileMenu.open = false
+  if (open && profileMenu) profileMenu.open = false
   header.classList.toggle('is-menu-open', open)
   menuToggle.setAttribute('aria-expanded', String(open))
   menuToggle.setAttribute('aria-label', open ? 'Close navigation' : 'Open navigation')
@@ -41,10 +41,10 @@ function setMobileNav(open, restoreFocus = false) {
 }
 
 header.classList.add('mobile-nav-ready')
-profileMenu.addEventListener('toggle', () => {
+profileMenu?.addEventListener('toggle', () => {
   if (profileMenu.open) setMobileNav(false)
 })
-profileMenu.addEventListener('focusout', event => {
+profileMenu?.addEventListener('focusout', event => {
   if (event.relatedTarget && !event.relatedTarget.closest('dialog') && !profileMenu.contains(event.relatedTarget)) profileMenu.open = false
 })
 menuToggle.hidden = false
@@ -55,13 +55,13 @@ header.addEventListener('click', event => {
   if (mobileHeader.matches && event.target.closest('a')) setMobileNav(false, mobileNav.contains(event.target))
 })
 document.addEventListener('pointerdown', event => {
-  if (!event.target.closest('dialog') && !profileMenu.contains(event.target)) profileMenu.open = false
+  if (profileMenu && !event.target.closest('dialog') && !profileMenu.contains(event.target)) profileMenu.open = false
   if (header.classList.contains('is-menu-open') && !header.contains(event.target)) {
     setMobileNav(false, mobileNav.contains(document.activeElement))
   }
 })
 header.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && profileMenu.open) {
+  if (event.key === 'Escape' && profileMenu?.open) {
     profileMenu.open = false
     profileMenu.querySelector('summary').focus()
     return
@@ -177,7 +177,7 @@ document.fonts.ready.then(() => {
   updateRuler()
 })
 
-profileMenu.querySelector('form').addEventListener('submit', async event => {
+profileMenu?.querySelector('form')?.addEventListener('submit', async event => {
   event.preventDefault()
   const form = event.currentTarget
   if (await confirmAdminAction('Log out?', 'Log out', 'You’ll leave the portfolio and return to sign in.', true)) {

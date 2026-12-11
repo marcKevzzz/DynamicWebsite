@@ -5,7 +5,7 @@ public sealed record AdminRecordPage(string Title, AdminField[] Fields, string? 
 
 public sealed record AdminRecordRow(
     string Key, string Title, string Subtitle, string Detail, string Metadata, AdminField[] Fields,
-    string? Image = null, string? Initials = null, bool? Active = null, bool CanChangeStatus = false);
+    string? Image = null, string? Initials = null, bool? Active = null, bool CanChangeStatus = false, bool IsAdministrator = false);
 
 public sealed record AdminRecordList(
     string Key, string Title, string IdentityHeading, string DetailHeading, string MetadataHeading,
@@ -99,6 +99,6 @@ public static class AdminRecords
 
     private static AdminRecordRow UserRow(AdminUser user) =>
         new(user.Id, user.Name, user.Email,
-            user.Active ? "Active" : "Inactive", user.Joined.ToString("MMM d, yyyy"),
-            [], Initials: user.Initials, Active: user.Active, CanChangeStatus: !user.IsAdministrator);
+            user.Active ? "Enabled" : "Disabled", user.Joined.ToString("MMM d, yyyy"),
+            [], Initials: user.Initials, Active: user.Active, CanChangeStatus: !user.IsAdministrator, IsAdministrator: user.IsAdministrator);
 }

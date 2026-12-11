@@ -43,7 +43,7 @@
                             <span class="admin-row-icon"><partial name="_AdminIcon" model="Model.Key" /></span>
                         }
                         <span class="admin-row-copy">
-                            <strong id="@(rowId)-title">@row.Title</strong>
+                            <strong id="@(rowId)-title">@row.Title @if (row.IsAdministrator) { <small class="admin-role-label">Admin</small> }</strong>
                             @if (!string.IsNullOrWhiteSpace(row.Subtitle))
                             {
                                 <span>@row.Subtitle</span>

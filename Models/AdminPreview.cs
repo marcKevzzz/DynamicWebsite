@@ -3,10 +3,16 @@ namespace Dcd.Web.Models;
 public sealed record AdminSection(string Key, string Title, string Group);
 public sealed record AdminPage(AdminSection Section, PortfolioPage Portfolio, AdminRecordPage? Record = null)
 {
+    public SignInCounts SignIns { get; init; } = new(0, 0, 0);
     public AdminUser[] Users { get; init; } = [];
+    public int ActivityPageNumber { get; init; } = 1;
+    public int ActivityPageCount { get; init; } = 1;
+    public AdminDatePicker? ActivityDates { get; init; }
     public AdminEvent[] Events { get; init; } = [];
+    public AnalyticsHour[] Hours { get; init; } = [];
     public AdminAnalyticsDay[] Days { get; init; } = [];
 }
+public sealed record SignInCounts(int Today, int Week, int Month);
 public sealed record AdminUser(string Id, string FirstName, string LastName, string Email, bool Active,
     DateTime Joined, DateTime? LastSignIn, bool IsAdministrator)
 {
@@ -31,3 +37,5 @@ public static class AdminPreview
         new("reports", "Reports", "Management")
     ];
 }
+
+public sealed record AnalyticsHour(int Hour, int Signups, int SignIns);

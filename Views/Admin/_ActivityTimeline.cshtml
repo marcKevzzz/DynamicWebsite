@@ -28,3 +28,18 @@
     }
     <p class="admin-timeline-empty" data-activity-empty hidden="@(Model.Events.Length > 0)">No activity in this date range.</p>
 </div>
+
+@if (Model.ActivityPageCount > 1)
+{
+    <nav class="admin-panel-header" aria-label="Activity pages">
+        @if (Model.ActivityPageNumber > 1)
+        {
+            <a class="button" asp-action="Index" asp-route-sectionKey="activity" asp-route-pageNumber="@(Model.ActivityPageNumber - 1)" asp-route-start="@Context.Request.Query["start"]" asp-route-end="@Context.Request.Query["end"]">Newer activity</a>
+        }
+        <span>Page @Model.ActivityPageNumber of @Model.ActivityPageCount</span>
+        @if (Model.ActivityPageNumber < Model.ActivityPageCount)
+        {
+            <a class="button" asp-action="Index" asp-route-sectionKey="activity" asp-route-pageNumber="@(Model.ActivityPageNumber + 1)" asp-route-start="@Context.Request.Query["start"]" asp-route-end="@Context.Request.Query["end"]">Older activity</a>
+        }
+    </nav>
+}

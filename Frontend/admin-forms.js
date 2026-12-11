@@ -40,7 +40,7 @@ function removeImage(item) {
   item.remove()
 }
 
-function attachImageInput(input, refresh) {
+function attachImageInput(input, refresh, notify) {
   const field = input.closest('.admin-image-field')
   const list = field.querySelector('[data-admin-images]')
   for (const control of list.querySelectorAll('[data-native-retain]')) control.hidden = true
@@ -95,6 +95,12 @@ function attachImageInput(input, refresh) {
   input.addEventListener('change', () => {
     const files = [...input.files]
     if (!files.length) return
+    const limit = input.multiple ? (usesPrimary ? 4 : 5) : 1
+    if ((input.multiple ? list.children.length : 0) + files.length > limit) {
+      input.value = ''
+      notify('Image limit reached', `Choose up to ${limit} images. Remove an image before adding more.`, 'error')
+      return
+    }
     const valid = files.filter(file => file.type ? imageType.test(file.type) : imageExtension.test(file.name))
     input.setCustomValidity(valid.length === files.length ? '' : imageTypeError)
     if (!input.multiple && valid.length) [...list.children].forEach(removeImage)
@@ -102,6 +108,7 @@ function attachImageInput(input, refresh) {
     arrangeStack()
     input.value = ''
     refresh(true)
+    if (!usesPrimary && valid.length) notify('Homepage preview', `${list.children.length} of 5 images will appear in the displayed order after saving.`, 'info')
   })
 
   list.addEventListener('click', async event => {
@@ -114,6 +121,7 @@ function attachImageInput(input, refresh) {
     arrangeStack()
     input.setCustomValidity('')
     refresh()
+    if (!usesPrimary) notify('Homepage preview', `${list.children.length} of 5 images will appear after saving.`, 'info')
     const focusTarget = next?.querySelector('button') ?? input
     focusTarget.focus()
   })
@@ -245,7 +253,7 @@ function attachChips(container, reducedMotion) {
 
 export function attachAdminForms(gsap) {
   const forms = [...document.querySelectorAll('[data-admin-form]:has([data-admin-input]:not([readonly]))')]
-  if (!forms.length) return
+
 
   const notifications = document.createElement('section')
   notifications.className = 'account-toasts'
@@ -258,6 +266,13 @@ export function attachAdminForms(gsap) {
   document.body.append(announcer, notifications)
   const notify = attachToasts(notifications, announcer, origin => origin?.isConnected ? origin : null)
   if (document.body.dataset.signedIn === 'true') notify('Signed in', 'Welcome to the admin dashboard.', 'success')
+  const feedback = document.querySelector('[data-content-message]')
+  if (feedback) {
+    const message = feedback.textContent.trim()
+    const saved = /saved|activated|removed|updated/i.test(message) && !message.startsWith('Select')
+    notify(saved ? 'Update complete' : 'Editor notice', message, saved ? 'success' : 'info')
+    feedback.hidden = true
+  }
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
   for (const form of document.querySelectorAll('[data-confirm-content]')) {
     form.addEventListener('submit', async event => {
@@ -285,7 +300,7 @@ export function attachAdminForms(gsap) {
 
     for (const input of inputs) {
       if (input.type === 'file') {
-        attachImageInput(input, shake => validate(input, shake))
+        attachImageInput(input, shake => validate(input, shake), notify)
       } else {
         input.addEventListener('blur', () => validate(input, true))
         input.addEventListener('input', () => {
@@ -294,6 +309,9 @@ export function attachAdminForms(gsap) {
       }
     }
 
+    const snapshot = () => JSON.stringify([...new FormData(form)].map(([key, value]) =>
+      [key, value instanceof File ? [value.name, value.size, value.lastModified] : value]))
+    const original = snapshot()
     form.addEventListener('submit', async event => {
       event.preventDefault()
       for (const commit of commitChips) commit()
@@ -303,8 +321,10 @@ export function attachAdminForms(gsap) {
         notify('Check your changes', 'Correct the highlighted fields and try again.', 'error')
         return
       }
+      if (snapshot() === original) { notify("No changes to save", "Edit a field or change the images first.", "info"); return }
       const action = event.submitter?.textContent.trim() || 'Save changes'
       if (await confirmAdminAction(action + '?', action, 'Your changes will be visible on the portfolio.')) form.submit()
     })
   }
+  return notify
 }

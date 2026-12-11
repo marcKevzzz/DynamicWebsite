@@ -12,13 +12,13 @@
     var activePercent = total == 0 ? 0 : (int)Math.Round(active * 100.0 / total);
     var previousSignups = months.Length > 1 ? months[^2].Count : 0;
     var signupChange = previousSignups == 0 ? (int?)null : (int)Math.Round((months[^1].Count - previousSignups) * 100.0 / previousSignups);
-    var range = $"{days[0].Date:MMM d} – {latestDay.Date:MMM d, yyyy} UTC";
+    var range = $"{days[0].Date:MMM d} to {latestDay.Date:MMM d, yyyy} UTC";
     var step = Math.Max(1, (int)Math.Ceiling(months.Max(month => month.Count) / 5.0));
     var metrics = new[]
     {
         (Label: "Total users", Value: total, Change: total - previousMonth?.Total, Positive: true),
-        (Label: "Active users", Value: active, Change: active - (previousMonth?.Total - previousMonth?.Inactive), Positive: true),
-        (Label: "Inactive users", Value: inactive, Change: inactive - previousMonth?.Inactive, Positive: false),
+        (Label: "Enabled accounts", Value: active, Change: active - (previousMonth?.Total - previousMonth?.Inactive), Positive: true),
+        (Label: "Disabled accounts", Value: inactive, Change: inactive - previousMonth?.Inactive, Positive: false),
         (Label: reports ? "Sign-ups" : "Monthly sign-ups", Value: reports ? total : months[^1].Count, Change: signupChange, Positive: true)
     };
     var content = new[]
@@ -29,6 +29,7 @@
     };
 }
 <script type="application/json" data-analytics-data>@Html.Raw(System.Text.Json.JsonSerializer.Serialize(days, System.Text.Json.JsonSerializerOptions.Web))</script>
+<script type="application/json" data-analytics-hours>@Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Hours, System.Text.Json.JsonSerializerOptions.Web))</script>
 <span class="sr-only" role="status" data-analytics-announcement></span>
 <dl class="admin-metrics" data-analytics-metrics>
     @for (var index = 0; index < metrics.Length; index++)
@@ -43,7 +44,7 @@
                     <span class="admin-trend" data-positive="@(!reports && (metric.Positive ? metric.Change > 0 : metric.Change < 0) ? "true" : "false")" data-metric-trend>
                         <span data-metric-direction="up" hidden="@(reports || !(metric.Change > 0))"><partial name="_AdminIcon" model='"trend-up"' /></span>
                         <span data-metric-direction="down" hidden="@(reports || !(metric.Change < 0))"><partial name="_AdminIcon" model='"trend-down"' /></span>
-                        <span data-metric-change>@(reports || metric.Change is null ? "—" : change)</span>
+                        <span data-metric-change>@(reports || metric.Change is null ? "" : change)</span>
                     </span>
                     <span data-metric-comparison>@(reports || metric.Change is null ? "No earlier data" : "vs. last month")</span>
                 </span>
@@ -54,7 +55,7 @@
 <div class="admin-overview">
     <section class="admin-panel admin-chart-panel" aria-labelledby="signups-title">
         <header class="admin-panel-header">
-            <h2 id="signups-title">User sign-ups</h2>
+            <h2 id="signups-title">Sign-ups by month</h2>
             <span class="admin-period"><partial name="_AdminIcon" model='"calendar"' /> <span data-analytics-range>@range</span></span>
         </header>
         <div class="admin-chart">
@@ -63,13 +64,13 @@
                 @for (var monthIndex = 0; monthIndex < months.Length; monthIndex++)
                 {
                     var period = months[monthIndex];
-                    var dateLabel = period.Date.ToString("MMMM yyyy");
+                    var dateLabel = $"{period.Date:MMM d} to {period.Last.Date:MMM d, yyyy}";
                     <li class="admin-bar" data-current="@(monthIndex == months.Length - 1 ? "true" : "false")" style="--bar-count: @period.Count">
                         <button type="button" class="admin-chart-point" aria-pressed="false" aria-label="@dateLabel, @period.Count sign-ups">
                             <span class="admin-bar-plot">
                                 <span class="admin-bar-fill"><strong data-point-value>@period.Count</strong></span>
                             </span>
-                            <span class="admin-bar-label mono" data-point-label>@period.Date.ToString("MMM")</span>
+                            <span class="admin-bar-label mono" data-point-label>@period.Date.ToString("MMM d") to @period.Last.Date.Day</span>
                             <span class="admin-chart-tooltip" aria-hidden="true"><span data-point-date>@dateLabel</span><strong data-point-count>@period.Count sign-ups</strong></span>
                         </button>
                     </li>
@@ -94,16 +95,16 @@
                     </defs>
                     <g mask="url(#ring-reveal)" filter="url(#ring-corners)">
                         <circle class="admin-ring-active" cx="72" cy="72" r="53" pathLength="100" tabindex="0"
-                                role="img" aria-label="@active active accounts" data-ring-segment="active" />
+                                role="img" aria-label="@active enabled accounts" data-ring-segment="active" />
                         <circle class="admin-ring-inactive" cx="72" cy="72" r="53" pathLength="100" tabindex="0"
-                                role="img" aria-label="@inactive inactive accounts" data-ring-segment="inactive" />
+                                role="img" aria-label="@inactive disabled accounts" data-ring-segment="inactive" />
                     </g>
                 </svg>
-                <div class="admin-ring-center" aria-hidden="true"><strong data-ring-value>@activePercent%</strong><span data-ring-label>Active</span></div>
+                <div class="admin-ring-center" aria-hidden="true"><strong data-ring-value>@activePercent%</strong><span data-ring-label>Enabled</span></div>
             </div>
             <dl class="admin-breakdown">
-                <div><dt>Active</dt><dd data-analytics-active>@active</dd></div>
-                <div><dt>Inactive</dt><dd data-analytics-inactive>@inactive</dd></div>
+                <div><dt>Enabled</dt><dd data-analytics-active>@active</dd></div>
+                <div><dt>Disabled</dt><dd data-analytics-inactive>@inactive</dd></div>
             </dl>
         </section>
     }
@@ -118,7 +119,19 @@
         </section>
     }
 </div>
-<div class="@(reports ? null : "admin-overview")">
+@if (reports)
+{
+    <section class="admin-panel signin-history" aria-labelledby="signin-history-title">
+        <header class="admin-panel-header"><h2 id="signin-history-title">Daily sign-ins</h2><span class="admin-period"><partial name="_AdminIcon" model='"calendar"' /><span data-history-range>@range</span></span></header>
+        <div class="signin-total"><strong data-history-total>@days.Sum(day => day.SignIns)</strong> recorded sign-ins</div>
+        <p class="signin-unit">Successful sign-ins per day (UTC), including repeat logins.</p>
+        <div class="signin-line" data-signin-line aria-label="Daily recorded sign-ins"></div>
+        <div class="signin-axis"><span data-history-first>@days[0].Date.ToString("MMM d")</span><span data-history-last>@latestDay.Date.ToString("MMM d")</span></div>
+    </section>
+}
+else
+{
+    <div class="admin-overview">
         <ul class="admin-content-stats" role="list" aria-label="Content counts">
             @foreach (var item in content)
             {
@@ -126,9 +139,18 @@
                     <a asp-controller="Admin" asp-action="Index" asp-route-sectionKey="@item.Key">
                         <span>@item.Label</span>
                         <span class="admin-stat-arrow"><partial name="_AdminIcon" model='"arrow-up-right"' /></span>
-                        <strong data-content-count>@item.Count</strong>
+                        <strong data-summary-count>@item.Count</strong>
                     </a>
                 </li>
             }
         </ul>
-</div>
+    <section class="admin-panel admin-signin-summary" aria-labelledby="signin-summary-title">
+            <header class="admin-panel-header"><h2 id="signin-summary-title">Sign-in activity</h2><span class="admin-period"><partial name="_AdminIcon" model='"calendar"' /><span data-signin-period>Last 7 days</span></span></header>
+            <div class="signin-week"><div class="signin-people"><small>Unique users</small><strong data-today="@Model.SignIns.Today" data-weekly="@Model.SignIns.Week" data-monthly="@Model.SignIns.Month">@Model.SignIns.Week</strong></div>
+                <div class="signin-spark"><small><span data-login-total>@days.TakeLast(7).Sum(day => day.SignIns)</span> total sign-ins</small><div class="signin-line" data-signin-line="week" aria-label="Daily recorded sign-ins"></div>
+                    <div class="signin-axis" data-spark-axis>@foreach (var day in days.TakeLast(7)) { <span>@day.Date.ToString("ddd")</span> }</div>
+                </div>
+            </div>
+        </section>
+    </div>
+}

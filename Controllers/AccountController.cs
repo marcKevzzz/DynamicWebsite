@@ -22,17 +22,36 @@ public sealed class AccountController(UserManager<ApplicationUser> users, SignIn
     {
         if (!ModelState.IsValid) return View(model);
         var user = await users.FindByEmailAsync(model.Email.Trim());
+        if (user is { Active: false } && await users.CheckPasswordAsync(user, model.Password))
+        {
+            ModelState.AddModelError("", "This account is deactivated. Contact your administrator to restore access.");
+            return View(model);
+        }
         if (user is { Active: true } &&
             (await sessions.PasswordSignInAsync(user, model.Password, isPersistent: false, lockoutOnFailure: true)).Succeeded)
         {
-            user.LastSignInAt = DateTime.UtcNow;
-            await users.UpdateAsync(user);
-            if (Url.IsLocalUrl(returnUrl)) return LocalRedirect(returnUrl!);
+            try
+            {
+                await using var transaction = await db.Database.BeginTransactionAsync();
+                var now = DateTime.UtcNow;
+                await db.Users.Where(account => account.Id == user.Id &&
+                        (account.LastSignInAt == null || account.LastSignInAt < now))
+                    .ExecuteUpdateAsync(update => update.SetProperty(account => account.LastSignInAt, now));
+                db.SignInHistory.Add(new SignInEntry { UserId = user.Id, OccurredAt = now });
+                await db.SaveChangesAsync();
+                await transaction.CommitAsync();
+            }
+            catch
+            {
+                await sessions.SignOutAsync();
+                throw;
+            }
             if (await users.IsInRoleAsync(user, "Administrator"))
             {
                 TempData["AdminSignedIn"] = true;
                 return RedirectToAction("Index", "Admin");
             }
+            if (Url.IsLocalUrl(returnUrl)) return LocalRedirect(returnUrl!);
             return RedirectToAction("Index", "Home");
         }
         ModelState.AddModelError("", "The email or password is incorrect.");
@@ -69,7 +88,8 @@ public sealed class AccountController(UserManager<ApplicationUser> users, SignIn
                 AddErrors(created);
                 return View(model);
             }
-            await LogActivityAsync(user, "User registered");
+            AddActivity(user, "User registered");
+            await db.SaveChangesAsync();
             await transaction.CommitAsync();
         }
         catch (DbUpdateException ex) when (IsDuplicate(ex))
@@ -104,6 +124,11 @@ public sealed class AccountController(UserManager<ApplicationUser> users, SignIn
             ? UnprocessableEntity(new { errors = ModelState.Values.SelectMany(value => value.Errors).Select(error => error.ErrorMessage) })
             : View(ProfileFor(user));
         if (!ModelState.IsValid) return InvalidProfile();
+        if (user.FirstName == model.FirstName.Trim() && user.LastName == model.LastName.Trim())
+        {
+            ModelState.AddModelError("", "No changes to save.");
+            return InvalidProfile();
+        }
         user.FirstName = model.FirstName.Trim();
         user.LastName = model.LastName.Trim();
         await using var transaction = await db.Database.BeginTransactionAsync();
@@ -113,15 +138,16 @@ public sealed class AccountController(UserManager<ApplicationUser> users, SignIn
             AddErrors(updated);
             return InvalidProfile();
         }
-        await LogActivityAsync(user, "Profile updated");
+        AddActivity(user, "Profile updated");
+        await db.SaveChangesAsync();
         await transaction.CommitAsync();
         if (dialog) return Json(new { firstName = user.FirstName, lastName = user.LastName });
         TempData["AccountNotice"] = "Your profile has been saved.";
         return RedirectToAction(nameof(Profile));
     }
 
-    private Task LogActivityAsync(ApplicationUser user, string action) =>
-        ActivityLog.RecordAsync(db, action, $"{user.FirstName} {user.LastName}", "users", user.Email!);
+    private void AddActivity(ApplicationUser user, string action) =>
+        ActivityLog.Add(db, action, $"{user.FirstName} {user.LastName}", "users", user.Email!);
 
     private static bool IsDuplicate(DbUpdateException ex) => ex.InnerException is SqlException { Number: 2601 or 2627 };
     private void AddErrors(IdentityResult result)
@@ -138,7 +164,7 @@ public sealed class AccountController(UserManager<ApplicationUser> users, SignIn
     private async Task<bool> SendMail(string email, string path, string subject)
     {
         var mail = RecoveryMail.FromConfiguration(configuration);
-        if (mail is null) return false;
+        if (mail?.Origin is null) return false;
         try { await mail.SendAsync(email, path, subject, "Open this link to continue.", HttpContext.RequestAborted); return true; }
         catch (System.Net.Mail.SmtpException ex) { logger.LogWarning("Mail delivery failed with status {Status}", ex.StatusCode); return false; }
     }
@@ -165,38 +191,47 @@ public sealed class AccountController(UserManager<ApplicationUser> users, SignIn
     public async Task<IActionResult> ForgotPassword(ForgotPasswordViewModel model)
     {
         if (!ModelState.IsValid) return View(model);
-        if (RecoveryMail.FromConfiguration(configuration) is null)
-        { ModelState.AddModelError("", "Email recovery is unavailable."); return View(model); }
-        var user = await users.FindByEmailAsync(model.Email.Trim());
-        if (user is { Active: true, EmailConfirmed: true, Email: not null })
+        var mail = RecoveryMail.FromConfiguration(configuration);
+        if (mail is null) { ModelState.AddModelError("", "Email recovery is unavailable."); return View(model); }
+        var email = model.Email.Trim();
+        var user = await users.FindByEmailAsync(email);
+        if (user is { Active: true, Email: not null })
         {
-            var token = await users.GeneratePasswordResetTokenAsync(user);
-            await SendMail(user.Email, Url.Action(nameof(ResetPassword), new { id = user.Id, token })!, "Reset your dcd. password");
+            var code = await users.GenerateUserTokenAsync(user, TokenOptions.DefaultEmailProvider, "PasswordRecovery");
+            try
+            {
+                await mail.SendTextAsync(user.Email, "Your dcd. password reset code",
+                    $"Your six-digit password reset code is {code}. Enter it on the reset page. If you did not request this, ignore this email.",
+                    HttpContext.RequestAborted);
+            }
+            catch (System.Net.Mail.SmtpException ex)
+            {
+                logger.LogWarning("Recovery mail delivery failed with status {Status}", ex.StatusCode);
+            }
         }
-        else if (user is { Active: true, Email: not null }) await SendConfirmationAsync(user, user.Email);
-        TempData["AccountNotice"] = "If an active account uses that address, check its inbox.";
-        return RedirectToAction(nameof(SignIn));
+        TempData["RecoveryEmail"] = email;
+        return RedirectToAction(nameof(ResetPassword));
     }
 
-    [HttpGet("/account/verify-code")]
-    public IActionResult VerifyCode() => RedirectToAction(nameof(ForgotPassword));
+    [AllowAnonymous, HttpGet("/account/reset-password")]
+    public IActionResult ResetPassword() => View(new ResetPasswordViewModel { Email = TempData["RecoveryEmail"] as string ?? "" });
 
-    [HttpGet("/account/reset-password")]
-    public IActionResult ResetPassword(string id, string token) => ModelState.IsValid ? View(new ResetPasswordViewModel { Id = id, Token = token }) : BadRequest();
-
-    [HttpPost("/account/reset-password")]
+    [AllowAnonymous, HttpPost("/account/reset-password"), EnableRateLimiting("recovery")]
     public async Task<IActionResult> ResetPassword(ResetPasswordViewModel model)
     {
         if (!ModelState.IsValid) return View(model);
-        var user = await users.FindByIdAsync(model.Id);
-        if (user is { Active: true, EmailConfirmed: true })
+        var user = await users.FindByEmailAsync(model.Email.Trim());
+        if (user is not { Active: true } ||
+            !await users.VerifyUserTokenAsync(user, TokenOptions.DefaultEmailProvider, "PasswordRecovery", model.Code))
         {
-            var result = await users.ResetPasswordAsync(user, model.Token, model.Password);
-            if (result.Succeeded) return RedirectToAction(nameof(SignIn));
-            AddErrors(result);
+            ModelState.AddModelError("", "The code is invalid or expired. Request a new code and try again.");
+            return View(model);
         }
-        else ModelState.AddModelError("", "The reset link is invalid or expired.");
-        return View(model);
+        var token = await users.GeneratePasswordResetTokenAsync(user);
+        var result = await users.ResetPasswordAsync(user, token, model.Password);
+        if (!result.Succeeded) { AddErrors(result); return View(model); }
+        TempData["AccountNotice"] = "Password changed. Sign in with your new password.";
+        return RedirectToAction(nameof(SignIn));
     }
 
     [HttpGet("/account/terms")]

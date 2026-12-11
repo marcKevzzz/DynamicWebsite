@@ -25,14 +25,26 @@ public sealed class ActivityEntry
     public DateTime OccurredAt { get; set; } = DateTime.UtcNow;
 }
 
+public sealed class SignInEntry
+{
+    public long Id { get; set; }
+    public required string UserId { get; set; }
+    public DateTime OccurredAt { get; set; }
+}
+
 public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbContext<ApplicationUser>(options)
 {
+    public DbSet<SignInEntry> SignInHistory => Set<SignInEntry>();
     public DbSet<ActivityEntry> Activities => Set<ActivityEntry>();
     public DbSet<ContentImage> ContentImages => Set<ContentImage>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
+        PortfolioSchema.Configure(builder);
+        builder.Entity<SignInEntry>().HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.UserId);
+        builder.Entity<SignInEntry>().HasIndex(x => x.OccurredAt);
+        // Identity accounts live in the portfolio's Users table.
         builder.Entity<ApplicationUser>().ToTable("Users");
         builder.Entity<ApplicationUser>().HasIndex(user => user.NormalizedEmail).IsUnique();
         builder.Entity<ApplicationUser>().HasIndex(user => user.JoinedAt);

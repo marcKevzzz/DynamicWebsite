@@ -37,7 +37,7 @@ The SQL Server schema includes Identity credentials and roles, portfolio content
 
 In SQL Server Object Explorer, open the six content tables (`Home`, `About`, `Works`, `Services`, `Team`, and `Contacts`) to inspect individual fields. Ordered values live in `HomeImages`, `WorkParagraphs`, `WorkTechnologies`, `ServiceTags`, and `TeamTechnologies`. Each child row has a parent key and a zero-based position. Service tags render in that order with their text and a built-in icon. Custom labels use a generic tag icon.
 
-Under **Programmability → Stored Procedures**, the portfolio read, save, delete and owner procedures operate on these tables. Content writes share a transaction with image changes and activity logging. Account status changes, audit history and report totals also use stored procedures. ASP.NET Core Identity handles credentials, sign-in and roles.
+Entity Framework Core reads and updates the content tables, account status, activity history and reports. Content edits share a transaction with uploads and audit entries. ASP.NET Core Identity handles credentials, sign-in and roles.
 
 For deployment, configure `ConnectionStrings__Portfolio` for the intended SQL Server and supply the initial administrator secrets to the initialization process. After publishing, run the following once per deployment with a database principal allowed to migrate the schema. Start the web application under its normal read/write database principal and serve it over HTTPS.
 
@@ -46,6 +46,8 @@ dotnet Dcd.Web.dll --initialize-database
 dotnet Dcd.Web.dll
 ```
 
+The migration baseline matches databases that have reached `20261118090000_RelationalPortfolio`. For an older installation, use the previous release to reach that migration before upgrading. Existing installations may retain unused procedures. Fresh databases are created entirely by EF Core.
+
 For future schema changes run `dotnet tool restore`, then `dotnet ef migrations add <Name>` in Development. Review and test the migration against a database copy before deployment. Back up SQL Server and persist the ASP.NET Core Data Protection key ring across restarts and instances.
 
-Password recovery sends a time-limited reset link. Configure `Recovery__PublicOrigin` with the site's trusted HTTPS origin and `Smtp__Host`, `Smtp__From`, and optionally `Smtp__Port` (default 587), `Smtp__User` and `Smtp__Password` for the mail relay.
+Password recovery sends a time-limited six-digit reset code. Configure `Recovery__PublicOrigin` with the site's trusted HTTPS origin and `Smtp__Host`, `Smtp__From`, and optionally `Smtp__Port` (default 587), `Smtp__User` and `Smtp__Password` for the mail relay.

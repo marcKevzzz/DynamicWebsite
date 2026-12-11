@@ -15,8 +15,7 @@ public sealed class HomeController(PortfolioStore store, AppDbContext db) : Cont
     [HttpGet("/images/uploads/{id:guid}")]
     public async Task<IActionResult> Image(Guid id)
     {
-        var rows = await db.ContentImages.FromSql($"EXEC dbo.GetContentImage @Id={id}").AsNoTracking().ToListAsync();
-        var image = rows.SingleOrDefault();
+        var image = await db.ContentImages.AsNoTracking().SingleOrDefaultAsync(image => image.Id == id);
         if (image is null) return NotFound();
         Response.Headers.XContentTypeOptions = "nosniff";
         return File(image.Bytes, image.ContentType);

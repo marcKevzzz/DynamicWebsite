@@ -17,6 +17,8 @@ const notify = attachToasts(
   document.querySelector('.account-toast-announcer'),
   () => form?.querySelector('input:not([type="hidden"])') || close,
 )
+const accountNotice = document.querySelector('[data-account-notice]')
+if (accountNotice) { notify('Account update', accountNotice.textContent, 'success'); accountNotice.hidden = true }
 if (form?.dataset.loggedOut === 'true') notify('Logged out', 'Your session has ended.', 'success')
 if (form?.dataset.notice) notify('Profile saved', form.dataset.notice, 'success')
 
@@ -31,6 +33,7 @@ if (form) {
   function validate(input, feedback = false) {
     let message = ''
     if (!input.value.trim()) message = input.dataset.valRequired
+    else if (input.validity.patternMismatch) message = input.dataset.valRegex || 'Enter a valid value.'
     else if (input.validity.typeMismatch) message = input.dataset.valEmail
     else if (input.minLength > 0 && input.value.length < input.minLength) message = input.dataset.valMinlength
     else if (input.value.length > input.maxLength) message = input.dataset.valLength

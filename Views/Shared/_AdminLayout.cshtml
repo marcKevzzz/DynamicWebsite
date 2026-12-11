@@ -98,10 +98,8 @@
                             case "reports":
                                 <partial name="_AnalyticsFilters" model="Model" />
                                 break;
-                            case "activity" when Model.Events.Length > 0:
-                                var firstDate = DateOnly.FromDateTime(Model.Events.Min(item => item.OccurredAt));
-                                var lastDate = DateOnly.FromDateTime(Model.Events.Max(item => item.OccurredAt));
-                                <partial name="_AdminDatePicker" model='new AdminDatePicker("activity-dates", "All dates", firstDate, lastDate, firstDate, lastDate)' />
+                            case "activity" when Model.ActivityDates is { } dates:
+                                <partial name="_AdminDatePicker" model="dates" />
                                 break;
                             case "home":
                             case "about":
@@ -121,7 +119,7 @@
                 </header>
                 @if (TempData["ContentMessage"] is string message)
                 {
-                    <p role="status">@message</p>
+                    <p role="status" data-content-message>@message</p>
                 }
                 @RenderBody()
             </main>

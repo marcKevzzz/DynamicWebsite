@@ -28,7 +28,7 @@ public sealed class AdminContentController(AppDbContext db, PortfolioStore store
         foreach (var error in edit.Errors(fields)) ModelState.AddModelError("", error);
         var previous = fields.SingleOrDefault(f => f.Type == "image")?.Images ?? [];
         List<string> images = [];
-        await using var transaction = await db.Database.BeginTransactionAsync();
+        await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
         if (ModelState.IsValid)
         {
             try { images = await ContentUploads.ReadAsync(db, edit, previous, sectionKey); }
@@ -41,6 +41,12 @@ public sealed class AdminContentController(AppDbContext db, PortfolioStore store
                 new AdminPage(AdminPreview.Sections.Single(section => section.Key == sectionKey), page, record));
         }
 
+        if (!isNew && previous.SequenceEqual(images) && fields.Where(f => f.Type != "image")
+            .All(f => edit.Value(f.Label).ReplaceLineEndings() == f.Value.Trim().ReplaceLineEndings()))
+        {
+            TempData["ContentMessage"] = "No changes to save.";
+            return Editor(sectionKey, recordKey);
+        }
         var key = recordKey;
         if (isNew)
         {
@@ -75,11 +81,13 @@ public sealed class AdminContentController(AppDbContext db, PortfolioStore store
         {
             await store.SaveAsync(sectionKey, key, -1, value, isNew ? null : edit.Revision);
             await ContentUploads.RemoveAsync(db, previous.Except(images));
-            await Log(sectionKey, isNew ? "Content added" : "Content updated", subject);
+            AddActivity(sectionKey, isNew ? "Content added" : "Content updated", subject);
+            await db.SaveChangesAsync();
             await transaction.CommitAsync();
         }
-        catch (SqlException ex) when (ex.Number == 51001) { return Stale(sectionKey, recordKey); }
-        TempData["ContentMessage"] = "Changes saved.";
+        catch (DbUpdateConcurrencyException) { return Stale(sectionKey, recordKey); }
+        catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 }) { return Stale(sectionKey, recordKey); }
+        TempData["ContentMessage"] = sectionKey == "home" ? $"Homepage saved with {images.Count} of 5 collage images." : "Changes saved.";
         return Editor(sectionKey, key);
     }
 
@@ -90,16 +98,17 @@ public sealed class AdminContentController(AppDbContext db, PortfolioStore store
         var page = await store.ReadAsync();
         var record = AdminRecords.Find(sectionKey, recordKey, page);
         if (record is null || !page.Revisions.ContainsKey((sectionKey, recordKey))) return NotFound();
-        await using var transaction = await db.Database.BeginTransactionAsync();
+        await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
         try
         {
             await store.DeleteAsync(sectionKey, recordKey, revision);
             await ContentUploads.RemoveAsync(db, record.Fields.FirstOrDefault(field => field.Type == "image")?.Images ?? []);
-            await Log(sectionKey, "Content removed", record.Title);
+            AddActivity(sectionKey, "Content removed", record.Title);
+            await db.SaveChangesAsync();
             await transaction.CommitAsync();
         }
-        catch (SqlException ex) when (ex.Number == 51001) { return Stale(sectionKey, recordKey); }
-        catch (SqlException ex) when (ex.Number == 51002)
+        catch (DbUpdateConcurrencyException) { return Stale(sectionKey, recordKey); }
+        catch (PortfolioOwnerException)
         {
             TempData["ContentMessage"] = "Select another owner before removing this team member.";
             return Editor(sectionKey, recordKey);
@@ -117,20 +126,21 @@ public sealed class AdminContentController(AppDbContext db, PortfolioStore store
         if (member is null) return NotFound();
         if (page.Revisions[(sectionKey, recordKey)] != revision) return Stale(sectionKey, recordKey);
         if (member.IsOwner) return Editor(sectionKey, recordKey);
-        await using var transaction = await db.Database.BeginTransactionAsync();
+        await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
         try
         {
             await store.OwnerAsync(recordKey, revision);
-            await Log("team", "Owner changed", member.Name);
+            AddActivity("team", "Owner changed", member.Name);
+            await db.SaveChangesAsync();
             await transaction.CommitAsync();
         }
-        catch (SqlException ex) when (ex.Number == 51001) { return Stale(sectionKey, recordKey); }
+        catch (DbUpdateConcurrencyException) { return Stale(sectionKey, recordKey); }
         TempData["ContentMessage"] = "Owner updated.";
         return Editor(sectionKey, recordKey);
     }
 
-    private Task Log(string section, string action, string subject) =>
-        ActivityLog.RecordAsync(db, action, subject[..Math.Min(subject.Length, 256)], section, User.Identity!.Name!);
+    private void AddActivity(string section, string action, string subject) =>
+        ActivityLog.Add(db, action, subject[..Math.Min(subject.Length, 256)], section, User.Identity!.Name!);
 
     private IActionResult Stale(string sectionKey, string recordKey)
     {

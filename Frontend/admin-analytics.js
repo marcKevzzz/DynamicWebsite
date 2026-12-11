@@ -1,3 +1,4 @@
+import { attachSignInChart } from './admin-signin-chart.js'
 const shortDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
 const fullDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
 const monthDate = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })
@@ -11,7 +12,7 @@ function utcDate(value) {
 }
 
 export function formatAdminDateRange(start, end) {
-  return fullDate.formatRange(utcDate(start), utcDate(end))
+  return start === end ? fullDate.format(utcDate(start)) : fullDate.format(utcDate(start)) + ' to ' + fullDate.format(utcDate(end))
 }
 
 export function attachAdminDatePicker(picker, onApply) {
@@ -93,14 +94,14 @@ function createPoints(days, period) {
     month.count += day.signups
   }
   return [...months.values()].map(month => ({
-    label: shortMonth.format(utcDate(month.start)),
-    detail: period === 'monthly' ? monthDate.format(utcDate(month.start)) : formatAdminDateRange(month.start, month.end),
+    label: shortDate.format(utcDate(month.start)) + " to " + utcDate(month.end).getUTCDate(),
+    detail: formatAdminDateRange(month.start, month.end),
     count: month.count,
   }))
 }
 
 function updateMetric(metric, change, comparison, favorable, percent) {
-  metric.querySelector('[data-metric-change]').textContent = change === null ? '—' : signedNumber.format(change) + (percent ? '%' : '')
+  metric.querySelector('[data-metric-change]').textContent = change === null ? '' : signedNumber.format(change) + (percent ? '%' : '')
   metric.querySelector('[data-metric-comparison]').textContent = comparison
   metric.querySelector('[data-metric-trend]').dataset.positive = String(favorable)
   metric.querySelector('[data-metric-direction="up"]').hidden = !(change > 0)
@@ -113,6 +114,12 @@ export function attachAdminAnalytics(gsap) {
   if (!filters || !data) return
 
   const days = JSON.parse(data.textContent)
+  const hoursData = document.querySelector('[data-analytics-hours]')
+  const hours = hoursData ? JSON.parse(hoursData.textContent) : []
+  const hourLabel = hour => String(hour).padStart(2, '0') + ':00'
+  const line = document.querySelector('[data-signin-line]')
+  const drawLine = attachSignInChart(line, days, day =>
+    day.hour === undefined ? fullDate.format(utcDate(day.date)) : hourLabel(day.hour) + ' UTC')
   const latest = days.at(-1)
   const dayIndex = new Map(days.map((day, index) => [day.date, index]))
   const metrics = [...document.querySelector('[data-analytics-metrics]').children]
@@ -166,7 +173,7 @@ export function attachAdminAnalytics(gsap) {
       const current = segments.find(segment => segment.matches(':hover, :focus-visible'))
       const activeShare = Number(ring.style.getPropertyValue('--active-share'))
       center.textContent = (current === segments[1] ? 100 - activeShare : activeShare) + '%'
-      label.textContent = current === segments[1] ? 'Inactive' : 'Active'
+      label.textContent = current === segments[1] ? 'Disabled' : 'Enabled'
     }
 
     updateRing = counts => {
@@ -176,7 +183,7 @@ export function attachAdminAnalytics(gsap) {
       ring.style.setProperty('--segment-gap', counts.every(Boolean) ? Math.min(2, share / 2, (100 - share) / 2) : 0)
       segments.forEach((segment, index) => {
         segment.dataset.empty = String(counts[index] === 0)
-        segment.setAttribute('aria-label', `${counts[index]} ${segment.dataset.ringSegment} accounts`)
+        segment.setAttribute('aria-label', `${counts[index]} ${index === 0 ? 'enabled' : 'disabled'} accounts`)
         breakdown[index].textContent = number.format(counts[index])
       })
       showShare()
@@ -189,8 +196,8 @@ export function attachAdminAnalytics(gsap) {
   }
 
   countTween = animateCounts(metricNumbers, metricNumbers.map(node => Number(node.textContent)), true)
-  const contentNumbers = [...document.querySelectorAll('[data-content-count]')]
-  animateCounts(contentNumbers, contentNumbers.map(node => Number(node.textContent)), true)
+  const summaryNumbers = [...document.querySelectorAll('[data-summary-count]')]
+  animateCounts(summaryNumbers, summaryNumbers.map(node => Number(node.textContent)), true)
   revealBars()
 
   bars.addEventListener('click', event => {
@@ -243,8 +250,18 @@ export function attachAdminAnalytics(gsap) {
       updateMetric(metric, change, comparison, favorable, index === 3)
     })
 
-    const plotDays = period === 'monthly' ? days : window
-    const points = createPoints(plotDays, period)
+    const plotDays = window
+    const hourly = period === 'today' && hours.length > 0
+    const points = hourly ? hours.map(({ hour, signups }) => ({
+      label: hour % 4 === 0 ? hourLabel(hour) : '', detail: hourLabel(hour) + ' UTC', count: signups,
+    })) : period === 'monthly' ? window.map((day, index) => ({
+      label: index % 5 === 0 ? shortDate.format(utcDate(day.date)) : '',
+      detail: fullDate.format(utcDate(day.date)), count: day.signups,
+    })) : createPoints(plotDays, period)
+    const monthlyBars = plotDays.length > 42 && plotDays[0].date.slice(0, 7) !== plotDays.at(-1).date.slice(0, 7)
+    document.querySelector('#signups-title').textContent = hourly ? 'Sign-ups by hour' : monthlyBars ? 'Sign-ups by month' : 'User sign-ups'
+    bars.classList.toggle('hourly-bars', hourly || period === 'monthly')
+    bars.setAttribute('aria-label', hourly ? 'Sign-ups by hour (UTC)' : 'Sign-ups by period')
     const intervals = scale.length - 1
     const step = Math.max(1, Math.ceil(Math.max(...points.map(point => point.count)) / intervals))
     scale.forEach((label, index) => { label.textContent = step * (intervals - index) })
@@ -267,6 +284,31 @@ export function attachAdminAnalytics(gsap) {
     }))
     revealBars()
 
+    const series = hourly ? hours : window
+    drawLine(series)
+    if (segmented) {
+      document.querySelector('[data-login-total]').textContent = number.format(series.reduce((sum, point) => sum + point.signIns, 0))
+      const unique = document.querySelector('[data-weekly]')
+      unique.textContent = number.format(Number(unique.dataset[period]))
+      document.querySelector('[data-signin-period]').textContent = { today: 'Today (UTC)', weekly: 'Last 7 days', monthly: 'This month' }[period]
+      line.setAttribute('aria-label', hourly ? 'Hourly recorded sign-ins' : 'Daily recorded sign-ins')
+      const axis = document.querySelector('[data-spark-axis]')
+      const labels = period === 'weekly' ? series.map(day => weekday.format(utcDate(day.date))) :
+        hourly ? [hourLabel(0), hourLabel(series.at(-1).hour)] :
+        [shortDate.format(utcDate(series[0].date)), shortDate.format(utcDate(series.at(-1).date))]
+      axis.replaceChildren(...[...new Set(labels)].map(label => {
+        const span = document.createElement('span')
+        span.textContent = label
+        return span
+      }))
+    } else {
+      document.querySelector('[data-history-total]').textContent = number.format(window.reduce((total, day) => total + day.signIns, 0))
+      document.querySelector('[data-history-range]').textContent = formatAdminDateRange(window[0].date, end.date)
+      document.querySelector('#signin-history-title').textContent = hourly ? 'Hourly sign-ins' : 'Daily sign-ins'
+      document.querySelector('.signin-unit').textContent = 'Successful sign-ins per ' + (hourly ? 'hour' : 'day') + ' (UTC), including repeat logins.'
+      document.querySelector('[data-history-first]').textContent = hourly ? '00:00' : shortDate.format(utcDate(window[0].date))
+      document.querySelector('[data-history-last]').textContent = hourly ? hourLabel(hours.at(-1).hour) : shortDate.format(utcDate(end.date))
+    }
     updateRing?.([active, end.inactive])
     announcement.textContent = 'Showing ' + formatAdminDateRange(window[0].date, end.date) + '. ' + signupCount + ' sign-ups.'
   }

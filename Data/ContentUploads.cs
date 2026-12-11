@@ -33,7 +33,7 @@ internal static class ContentUploads
             var bytes = buffer.ToArray();
             var id = Guid.NewGuid();
             var type = DetectType(bytes);
-            await db.Database.ExecuteSqlAsync($"EXEC dbo.SaveContentImage @Id={id}, @ContentType={type}, @Bytes={bytes}");
+            db.ContentImages.Add(new ContentImage { Id = id, ContentType = type, Bytes = bytes });
             images.Add($"uploads/{id}");
         }
         if (used.Count != edit.Uploads.Count) throw new InvalidDataException("Choose the images again.");
@@ -52,6 +52,6 @@ internal static class ContentUploads
     public static async Task RemoveAsync(AppDbContext db, IEnumerable<string> paths)
     {
         foreach (var path in paths.Where(x => x.StartsWith("uploads/", StringComparison.Ordinal)))
-            await db.Database.ExecuteSqlAsync($"EXEC dbo.DeleteContentImage @Id={Guid.Parse(path[8..])}");
+            await db.ContentImages.Where(image => image.Id == Guid.Parse(path.Substring(8))).ExecuteDeleteAsync();
     }
 }

@@ -42,6 +42,9 @@ public sealed record PortfolioPage(NavLink[] Navigation, Project[] Projects, Ser
 
 public static class Portfolio
 {
+    internal const string HelmetCartelUrl = "https://helmentcartel.runasp.net/";
+    internal const string HelmetCartelGithub = "https://github.com/marcKevzzz/Helmet-Cartel";
+
     private static readonly NavLink[] Navigation =
     [
         new("about", "01", "About"),
@@ -67,7 +70,7 @@ public static class Portfolio
             ["An online storefront for browsing motorcycle helmets across multiple brands and placing orders.",
              "The operations side connects ordering with stock and sales workflows. The two project previews show the storefront and the management dashboard."],
             ["ASP.NET Web Forms", "C#", "SQL Server", "JavaScript", "SignalR", "Chart.js"],
-            "https://github.com/marcKevzzz/HelmetCartelOrderingAndManagementSys", "helmet-storefront.png", "helmet-operations.png", "https://github.com/marcKevzzz/HelmetCartelOrderingAndManagementSys"),
+            HelmetCartelUrl, "helmet-storefront.png", "helmet-operations.png", HelmetCartelGithub),
         new("schedsnap", "SchedSnap", "Creative tool",
             ["SchedSnap turns a class timetable into a wallpaper that students can glance at throughout the day.",
              "Pick a design, add classes and meeting times, and export a PNG sized for a phone, tablet, or laptop."],

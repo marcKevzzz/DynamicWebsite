@@ -26,9 +26,9 @@ def run(origin):
         day = list(csv.DictReader(StringIO(data.lstrip("\ufeff"))))[-1]
         page = admin("/admin/reports")[2]
         chart = json.loads(re.search(r'data-analytics-data>(.*?)</script>', page).group(1))[-1]
-        counts = tuple(int(day[key]) for key in ("Sign-ups", "Total users", "Inactive users"))
+        counts = tuple(int(day[key]) for key in ("Sign-ups", "Total users", "Disabled accounts"))
         assert counts == (chart["signups"], chart["total"], chart["inactive"])
-        assert int(day["Active users"]) == counts[1] - counts[2]
+        assert int(day["Enabled accounts"]) == counts[1] - counts[2]
         return counts
 
     signups, total, inactive = metrics()

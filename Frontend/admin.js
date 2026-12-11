@@ -5,7 +5,7 @@ import gsap from 'gsap'
 import { attachTheme } from './theme.js'
 import { attachCommands } from './commands.js'
 import { createMagnet } from './cursor.js'
-import { attachAdminAnalytics, attachAdminDatePicker, formatAdminDateRange } from './admin-analytics.js'
+import { attachAdminAnalytics, attachAdminDatePicker } from './admin-analytics.js'
 import { attachAdminForms } from './admin-forms.js'
 import { confirmAdminAction } from './admin-confirm.js'
 
@@ -122,7 +122,7 @@ document.addEventListener('click', event => {
   }
 })
 
-attachAdminForms(gsap)
+const notifyAdmin = attachAdminForms(gsap)
 const profileDialog = document.getElementById('admin-profile')
 const profileForm = profileDialog.querySelector('form')
 const profileStatus = profileDialog.querySelector('[data-profile-status]')
@@ -147,6 +147,7 @@ profileForm.addEventListener('submit', async event => {
       profileForm.elements[field].value = value
     }
     profileStatus.textContent = 'Your profile has been saved.'
+    notifyAdmin('Profile saved', profileStatus.textContent, 'success')
   } catch (error) {
     profileStatus.textContent = error instanceof SyntaxError ? 'Reload the page and try again.' : error.message
   } finally {
@@ -165,21 +166,14 @@ for (const button of document.querySelectorAll('.admin-account-toggle')) {
   })
 }
 
-const activity = document.querySelector('[data-activity-list]')
-if (activity?.querySelector('[data-activity-date]')) {
-  const picker = document.querySelector('[data-admin-date-picker]')
-  const groups = [...activity.querySelectorAll('[data-activity-date]')]
-  const empty = activity.querySelector('[data-activity-empty]')
-  const firstDate = groups.at(-1).dataset.activityDate
-  const lastDate = groups[0].dataset.activityDate
-  const setCaption = attachAdminDatePicker(picker, (start, end) => {
-    for (const group of groups) {
-      const date = group.dataset.activityDate
-      group.hidden = date < start || date > end
-    }
-    const hasActivity = groups.some(group => !group.hidden)
-    empty.hidden = hasActivity
-    setCaption(start === firstDate && end === lastDate ? 'All dates' : formatAdminDateRange(start, end))
+const activityPicker = document.querySelector('#activity-dates')?.closest('[data-admin-date-picker]')
+if (activityPicker) {
+  attachAdminDatePicker(activityPicker, (start, end) => {
+    const url = new URL(location.href)
+    url.searchParams.set('start', start)
+    url.searchParams.set('end', end)
+    url.searchParams.delete('pageNumber')
+    location.assign(url)
   })
 }
 

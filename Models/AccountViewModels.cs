@@ -70,8 +70,8 @@ public sealed class ForgotPasswordViewModel
 
 public sealed class ResetPasswordViewModel
 {
-    [Required, StringLength(450)] public string Id { get; set; } = "";
-    [Required, StringLength(4000)] public string Token { get; set; } = "";
+    [Required, EmailAddress, StringLength(254)] public string Email { get; set; } = "";
+    [Required, RegularExpression(@"^[0-9]{6}$", ErrorMessage = "Enter the six-digit code.")] public string Code { get; set; } = "";
 
     [Required(ErrorMessage = "Create a password.")]
     [MinLength(8, ErrorMessage = "Use at least 8 characters.")]

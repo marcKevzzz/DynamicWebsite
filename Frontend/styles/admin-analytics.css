@@ -168,3 +168,6 @@
   .admin-segmented button, .admin-segment-hover, .admin-segment-active, .admin-date-toggle,
   .admin-bar-fill, .admin-chart-tooltip { transition: none; }
 }
+
+.admin-bars.hourly-bars { gap: clamp(1px, .25vw, 4px); }
+.hourly-bars .admin-bar-label { min-height: 1em; white-space: nowrap; }
